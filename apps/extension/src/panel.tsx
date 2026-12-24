@@ -58,23 +58,61 @@ export class Panel {
     this.host = document.createElement('div');
   }
 
-  /** 定位 Articles 标题行里「新建文章」按钮的容器（我们插它左边）。 */
+  /** 定位 Articles 标题行里「新建文章 / Write」按钮的容器（我们插它左边）。 */
   private headerAnchor(): HTMLElement | null {
-    // 主锚点：create（新建文章）按钮。它的父 div 是标题行里的一个 flex 项。
+    // 主锚点：旧版 create（新建文章）按钮。它的父 div 是标题行里的一个 flex 项。
     const createBtn = document.querySelector('button[aria-label="create"]');
     if (createBtn?.parentElement?.parentElement) return createBtn.parentElement as HTMLElement;
-    // 兜底：#root-header（"Articles" 标题）所在块的父行。
+    // 兜底：旧版 #root-header（"Articles" 标题）所在块的父行。
     const h = document.getElementById('root-header');
     const block = h?.parentElement?.parentElement; // h2 → titleWrap → titleBlock
-    return block?.parentElement ? (block as HTMLElement) : null;
+    if (block?.parentElement) return block as HTMLElement;
+    // 新版 Articles 顶栏（Articles / Drafts v / Write 胶囊按钮）：匹配 Write / 写文章 / 撰写。
+    const writeAnchor = this.findWriteButton();
+    if (writeAnchor?.parentElement) {
+      let el: HTMLElement = writeAnchor;
+      // 如果按钮外面包了一层仅包含它自己的容器，向上提一层再插到它前面，保持 flex 对齐。
+      while (el.parentElement && el.parentElement.children.length === 1 && el.parentElement !== document.body) {
+        el = el.parentElement;
+      }
+      if (el.parentElement && el.parentElement !== document.body) return el;
+    }
+    return null;
   }
 
-  /** 幂等挂载：把按钮容器插进 header（缺了才插），并确保浮层宿主在 body 上。
+  private findWriteButton(): HTMLElement | null {
+    const candidates = document.querySelectorAll<HTMLElement>(
+      'a[href="/compose/articles/create"], button, a[role="link"], div[role="button"]',
+    );
+    const labelRe = /^(write|new article|create|撰写|写文章|新建文章)$/i;
+    for (const el of Array.from(candidates)) {
+      if (el.closest(`#${BTN_ID}`)) continue;
+      const aria = (el.getAttribute('aria-label') || '').trim();
+      const text = (el.textContent || '').trim();
+      if (
+        (el instanceof HTMLAnchorElement && el.getAttribute('href') === '/compose/articles/create') ||
+        labelRe.test(aria) ||
+        labelRe.test(text)
+      ) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && rect.top < 220) return el;
+      }
+    }
+    return null;
+  }
+
+  /** 幂等挂载：把按钮容器插进 header（缺了才插）；若未命中 header 锚点则右下角悬浮兜底。
    *  X 重绘后可反复调用；React root 只建一次，容器被重插不影响已渲染内容。 */
   mount(): void {
-    if (!this.btnWrap.isConnected) {
-      const anchor = this.headerAnchor();
-      if (anchor?.parentElement) anchor.parentElement.insertBefore(this.btnWrap, anchor);
+    const anchor = this.headerAnchor();
+    if (anchor?.parentElement) {
+      if (!this.btnWrap.isConnected || this.btnWrap.classList.contains('kx-hdr-floating')) {
+        this.btnWrap.classList.remove('kx-hdr-floating');
+        anchor.parentElement.insertBefore(this.btnWrap, anchor);
+      }
+    } else if (!this.btnWrap.isConnected) {
+      this.btnWrap.classList.add('kx-hdr-floating');
+      document.body.append(this.btnWrap);
     }
     if (!this.host.isConnected) document.body.append(this.host);
     if (this.btnWrap.isConnected && !this.root) {
